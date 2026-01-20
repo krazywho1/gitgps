@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GitNav | Developer's GPS</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="" />
+    
+    <style>
+        :root {
+            --bg-dark: #0d1117;
+            --panel-bg: rgba(22, 27, 34, 0.9);
+            --border: #30363d;
+            --accent: #58a6ff;
+            --success: #238636;
+            --text-main: #c9d1d9;
+            --text-muted: #8b949e;
+            --font-stack: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            font-family: var(--font-stack);
+            background-color: var(--bg-dark);
+            color: var(--text-main);
+            overflow: hidden;
+            height: 100vh;
+            width: 100vw;
+        }
+
+        /* Map Container */
+        #map {
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* UI Overlay */
+        .overlay-panel {
+            position: absolute;
+            z-index: 10;
+            background: var(--panel-bg);
+            border: 1px solid var(--border);
+            backdrop-filter: blur(8px);
+            border-radius: 8px;
+            padding: 15px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.5);
+            transition: all 0.3s ease;
+        }
+
+        /* Top Info Bar */
+        .info-bar {
+            top: 20px;
+            left: 20px;
+            width: 300px;
+        }
+
+        .info-header {
+            font-weight: 700;
+            font-size: 1.1rem;
+            color: var(--accent);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 10px;
+            border-bottom: 1px solid var(--border);
+            padding-bottom: 8px;
+        }
+
+        .status-row {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.9rem;
+            margin-bottom: 6px;
+            font-family: ui-monospace, SFMono-Regular, SF Mono, Menlo, Consolas, monospace;
+        }
+
+        .label { color: var(--text-muted); }
+        .value { color: var(--text-main); font-weight: 600; }
+
+        /* Bottom Controls */
+        .controls {
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            width: auto;
+            min-width: 500px;
+            justify-content: space-between;
+        }
+
+        .nav-log {
+            top: 20px;
+            right: 20px;
+            width: 280px;
+            height: 300px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .log-content {
+            flex-grow: 1;
+            overflow-y: auto;
+            font-family: var(--font-mono);
+            font-size: 0.8rem;
+            padding-right: 5px;
+        }
+
+        .log-entry {
+            margin-bottom: 8px;
+            padding-left: 10px;
+            border-left: 2px solid var(--border);
+            color: var(--text-muted);
+        }
+        
+        .log-entry.active {
+            border-left-color: var(--success);
+            color: var(--success);
+            background: rgba(35, 134, 54, 0.1);
+            padding-left: 8px;
+        }
+
+        .log-time { color: #6e7681; font-size: 0.75rem; }
+
+        /* Buttons */
+        button {
+            background: #21262d;
+            color: var(--text-main);
+            border: 1px solid var(--border);
+            padding: 8px 16px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.9rem;
+            transition: background 0.2s, border-color 0.2s;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        button:hover {
+            background: #30363d;
+            border-color: #8b949e;
+        }
+
+        button.primary {
+            background: var(--success);
+            color: white;
+            border-color: rgba(240, 246, 252, 0.1);
+        }
+        
+        button.primary:hover {
+            background: #2ea043;
+        }
+        
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            background: #21262d;
+            color: #6e7681;
+        }
+
+        /* Compass Visual */
+        .compass-container {
+            width: 40px;
+            height: 40px;
+            border: 2px solid var(--border);
+            border-radius: 50%;
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        .compass-arrow {
+            width: 0; 
+            height: 0; 
+            border-left: 5px solid transparent;
+            border-right: 5px solid transparent;
+            border-bottom: 18px solid var(--accent);
+            transform-origin: center 15px; /* Pivot point */
+            position: absolute;
+            top: 5px;
+            transition: transform 0.5s ease-out;
+        }
+
+        /* Custom Marker Styling */
+        .custom-marker {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+            border-radius: 50%;
+            border: 2px solid rgba(0,0,0,0.5);
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+        }
+
+        .marker-start {
+            background: var(--success);
+        }
+
+        .marker-end {
+            background: #d73a49;
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+        /* Guide Tooltip */
+        .guide-tip {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.8);
+            padding: 10px 20px;
+            border-radius: 4px;
+            pointer-events: none;
+            z-index: 5;
+            text-align: center;
+            border: 1px solid var(--border);
+        }
+
+    </style>
+</head>
+<body>
+
+    <div id="map"></div>
+
+    <div class="guide-tip" id="guide">Click to set START point</div>
+
+    <!-- Info Panel -->
+    <div class="overlay-panel info-bar">
+        <div class="info-header">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+            GitNav System
+        </div>
+        <div class="status-row">
+            <span class="label">Status:</span>
+            <span class="value" id="status-text">IDLE</span>
+        </div>
+        <div class="status-row">
+            <span class="label">Distance:</span>
+            <span class="value" id="dist-text">0 km</span>
+        </div>
+        <div class="status-row">
+            <span class="label">Heading:</span>
+            <span class="value" id="heading-text">0°</span>
+        </div>
+        <div class="status-row">
+            <span class="label">ETA:</span>
+            <span class="value" id="eta-text">--:--</span>
+        </div>
+    </div>
+
+    <!-- Navigation Log -->
+    <div class="overlay-panel nav-log">
+        <div class="info-header" style="padding-bottom: 5px; margin-bottom: 10px; border: none;">
+            Navigation Log
+        </div>
+        <div class="log-content" id="log-content">
+            <div class="log-entry">
+                <div class="log-time">System Ready</div>
+                <div>Signal acquired via Satellite (OSM).</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bottom Controls -->
+    <div class="overlay-panel controls">
+        <div style="display:flex; gap:10px;">
+            <button id="btn-reset" onclick="app.reset()">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                Reset
+            </button>
+            <button id="btn-start" class="primary" onclick="app.startNavigation()" disabled>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+                Start Route
+            </button>
+        </div>
+
+        <div style="display:flex; align-items:center; gap: 15px;">
+            <div class="compass-container">
+                <div class="compass-arrow" id="compass-needle"></div>
+            </div>
+            
+            <div style="display:flex; flex-direction:column; gap:2px;">
+                <span class="label" style="font-size:0.75rem;">Sim Speed</span>
+                <input type="range" id="speed-range" min="1" max="10" value="3" step="1" style="width: 100px;">
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+    <script>
+        /**
+         * GitNav - GPS Simulator
+         * Single file implementation using Leaflet and vanilla JS
+         */
+
+        const app = {
+            map: null,
+            startMarker: null,
+            endMarker: null,
+            vehicleMarker: null,
+            routeLine: null,
+            
+            // State
+            step: 0, // 0: setting start, 1: setting end, 2: navigating
+            startPos: null,
+            endPos: null,
+            animId: null,
+            
+            // Navigation Logic
+            totalDistance: 0,
+            currentDist: 0,
+            speed: 0.0001, // Degrees per frame approx
+            progress: 0, // 0 to 1
+
+            // DOM Elements
+            ui: {
+                status: document.getElementById('status-text'),
+                dist: document.getElementById('dist-text'),
+                heading: document.getElementById('heading-text'),
+                eta: document.getElementById('eta-text'),
+                guide: document.getElementById('guide'),
+                btnStart: document.getElementById('btn-start'),
+                log: document.getElementById('log-content'),
+                compass: document.getElementById('compass-needle')
+            },
+
+            init: function() {
+                // Initialize Map (Dark Matter tiles preference fallback to OSM)
+                this.map = L.map('map', { zoomControl: false }).setView([40.7128, -74.0060], 13);
+                
+                // Add Zoom Control to bottom right
+                L.control.zoom({ position: 'bottomright' }).addTo(this.map);
+
+                // Using CartoDB Dark Matter tiles for the "GitHub/Cyber" feel
+                L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+                    subdomains: 'abcd',
+                    maxZoom: 19
+                }).addTo(this.map);
+
+                // Click Handler
+                this.map.on('click', (e) => this.handleMapClick(e));
+
+                // Speed Slider Listener
+                document.getElementById('speed-range').addEventListener('input', (e) => {
+                    // Base speed multiplier
+                    const val = parseInt(e.target.value);
+                    this.speed = 0.00005 * val; 
+                });
+            },
+
+            handleMapClick: function(e) {
+                if (this.step === 2) return; // Navigating, ignore clicks
+
+                const latlng = e.latlng;
+
+                if (this.step === 0) {
+                    // Set Start
+                    this.startPos = latlng;
+                    this.createMarker(latlng, 'S', 'marker-start', (m) => this.startMarker = m);
+                    this.step = 1;
+                    this.ui.guide.innerText = "Click to set DESTINATION";
+                    this.log("Origin point established at " + latlng.lat.toFixed(4) + ", " + latlng.lng.toFixed(4));
+                } else if (this.step === 1) {
+                    // Set End
+                    this.endPos = latlng;
+                    this.createMarker(latlng, 'E', 'marker-end', (m) => this.endMarker = m);
+                    this.step = 2;
+                    this.ui.guide.style.display = 'none';
+                    this.ui.btnStart.disabled = false;
+                    this.prepareRoute();
+                    this.log("Destination locked. Route calculated.");
+                }
+            },
+
+            createMarker: function(latlng, text, className, callback) {
+                const icon = L.divIcon({
+                    className: 'custom-div-icon',
+                    html: `<div class="custom-marker ${className}" style="width: 24px; height: 24px; font-size: 12px;">${text}</div>`,
+                    iconSize: [24, 24],
+                    iconAnchor: [12, 12]
+                });
+                const marker = L.marker(latlng, { icon: icon }).addTo(this.map);
+                if (callback) callback(marker);
+            },
+
+            createVehicle: function(latlng) {
+                const icon = L.divIcon({
+                    className: 'custom-div-icon',
+                    html: `<div style="width:0;height:0;border-left:8px solid transparent;border-right:8px solid transparent;border-bottom:24px solid #58a6ff;"></div>`,
+                    iconSize: [16, 24],
+                    iconAnchor: [8, 24] // Anchor at bottom center
+                });
+                this.vehicleMarker = L.marker(latlng, { icon: icon }).addTo(this.map);
+            },
+
+            prepareRoute: function() {
+                // Draw straight line (Air navigation) for visualization
+                this.routeLine = L.polyline([this.startPos, this.endPos], {
+                    color: '#58a6ff',
+                    weight: 3,
+                    dashArray: '5, 10',
+                    opacity: 0.7
+                }).addTo(this.map);
+
+                // Calculate real distance (Haversine roughly via Leaflet)
+                const distMeters = this.map.distance(this.startPos, this.endPos);
+                this.totalDistance = distMeters / 1000; // km
+                
+                this.ui.dist.innerText = this.totalDistance.toFixed(2) + " km";
+                this.ui.status.innerText = "READY";
+                this.ui.status.style.color = "var(--success)";
+            },
+
+            startNavigation: function() {
+                if (!this.startPos || !this.endPos) return;
+                
+                this.ui.status.innerText = "NAVIGATING";
+                this.ui.btnStart.disabled = true;
+                this.createVehicle(this.startPos);
+                this.progress = 0;
+                this.lastTime = performance.now();
+                
+                this.log("Navigation Started. Engines engaged.");
+                this.loop();
+            },
+
+            loop: function() {
+                const now = performance.now();
+                const dt = now - this.lastTime;
+                
+                // Calibrate speed based on distance to ensure reasonable animation duration
+                // We want to travel the whole route in between 5 to 10 seconds roughly depending on slider
+                const animationSpeedFactor = this.speed * (dt / 16); 
+
+                this.progress += animationSpeedFactor;
+
+                if (this.progress >= 1) {
+                    this.progress = 1;
+                    this.finishNavigation();
+                } else {
+                    this.updateVehiclePosition();
+                    this.animId = requestAnimationFrame(() => this.loop());
+                }
+            },
+
+            updateVehiclePosition: function() {
+                // Linear Interpolation
+                const lat = this.startPos.lat + (this.endPos.lat - this.startPos.lat) * this.progress;
+                const lng = this.startPos.lng + (this.endPos.lng - this.startPos.lng) * this.progress;
+                
+                const newPos = [lat, lng];
+                this.vehicleMarker.setLatLng(newPos);
+
+                // Rotate Vehicle Icon based on bearing
+                const bearing = this.calculateBearing(this.startPos, this.endPos);
+                this.updateCompass(bearing);
+                
+                // Rotate the marker div itself (Leaflet hack for rotation)
+                const iconEl = this.vehicleMarker.getElement();
+                if (iconEl) {
+                    // Bearing is in degrees, div needs CSS transform
+                    // -90 adjustment because icon points up by default but bearing 0 is North
+                    iconEl.style.transform = `rotate(${bearing + 90}deg)`;
+                }
+
+                // Pan map to follow
+                this.map.panTo(newPos, { animate: true, duration: 0.5 });
+
+                // Update Stats
+                const remainingDist = this.totalDistance * (1 - this.progress);
+                this.ui.dist.innerText = remainingDist.toFixed(2) + " km";
+                this.ui.heading.innerText = Math.round(bearing) + "°";
+            },
+
+            calculateBearing: function(start, end) {
+                const startLat = start.lat * Math.PI / 180;
+                const startLng = start.lng * Math.PI / 180;
+                const endLat = end.lat * Math.PI / 180;
+                const endLng = end.lng * Math.PI / 180;
+
+                const y = Math.sin(endLng - startLng) * Math.cos(endLat);
+                const x = Math.cos(startLat) * Math.sin(endLat) -
+                          Math.sin(startLat) * Math.cos(endLat) * Math.cos(endLng);
+                const brng = Math.atan2(y, x);
+                return (brng * 180 / Math.PI + 360) % 360;
+            },
+
+            updateCompass: function(deg) {
+                this.ui.compass.style.transform = `rotate(${deg}deg)`;
+            },
+
+            finishNavigation: function() {
+                this.ui.status.innerText = "ARRIVED";
+                this.ui.status.style.color = "#d73a49";
+                this.ui.dist.innerText = "0.00 km";
+                this.ui.eta.innerText = "Arrived";
+                this.ui.guide.innerText = "Destination Reached";
+                this.ui.guide.style.display = 'block';
+                this.log("Destination reached. Sequence complete.", true);
+                
+                // Pulse effect on end marker
+                const el = this.endMarker.getElement();
+                if(el) {
+                    el.style.transition = 'transform 0.2s';
+                    el.style.transform += ' scale(1.5)';
+                    setTimeout(() => el.style.transform = el.style.transform.replace(' scale(1.5)', ''), 300);
+                }
+            },
+
+            reset: function() {
+                cancelAnimationFrame(this.animId);
+                this.map.removeLayer(this.routeLine);
+                if (this.startMarker) this.map.removeLayer(this.startMarker);
+                if (this.endMarker) this.map.removeLayer(this.endMarker);
+                if (this.vehicleMarker) this.map.removeLayer(this.vehicleMarker);
+                
+                this.startPos = null;
+                this.endPos = null;
+                this.step = 0;
+                this.progress = 0;
+                
+                this.ui.guide.style.display = 'block';
+                this.ui.guide.innerText = "Click to set START point";
+                this.ui.status.innerText = "IDLE";
+                this.ui.status.style.color = "var(--text-main)";
+                this.ui.dist.innerText = "0 km";
+                this.ui.heading.innerText = "0°";
+                this.ui.btnStart.disabled = true;
+                this.ui.eta.innerText = "--:--";
+                this.ui.compass.style.transform = `rotate(0deg)`;
+                
+                this.log("System reset. Waiting for input...");
+            },
+
+            log: function(msg, active = false) {
+                const time = new Date().toLocaleTimeString([], { hour12: false });
+                const div = document.createElement('div');
+                div.className = 'log-entry ' + (active ? 'active' : '');
+                div.innerHTML = `<div class="log-time">${time}</div><div>${msg}</div>`;
+                this.ui.log.prepend(div);
+            }
+        };
+
+        // Start App
+        window.addEventListener('DOMContentLoaded', () => {
+            app.init();
+        });
+
+    </script>
+</body>
+</html>
